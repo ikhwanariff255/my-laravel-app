@@ -249,7 +249,7 @@
                 </tr>
                 <tr>
                     <td class="label-col">LOCATION</td>
-                    <td class="val-col">{{ strtoupper($defect->location) }}</td>
+                    <td class="val-col">{{ strtoupper($defect->location ?? '') }}</td>
                     <td rowspan="4" class="map-col" style="text-align: center; vertical-align: middle; padding: 5px;">
     
                         @if(isset($defect->single_map_path) && file_exists($defect->single_map_path))
@@ -271,7 +271,7 @@
                 </tr>
                 <tr>
                     <td class="label-col">ELEMENT</td>
-                    <td class="val-col">{{ strtoupper($defect->category) }}</td>
+                    <td class="val-col">{{ strtoupper($defect->category ?? '') }}</td>
                 </tr>
                 <tr>
                     <td class="label-col">DEFECT</td>

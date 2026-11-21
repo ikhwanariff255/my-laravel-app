@@ -70,22 +70,26 @@
                     
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Location / Area <span class="text-red-500">*</span></label>
-                        <input type="text" id="locationSelect" value="{{ $defect->location }}" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <input type="text" id="locationSelect" list="locationOptions" value="{{ $defect->location }}" placeholder="Type or pick a location" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <datalist id="locationOptions">
+                            @foreach($locationOptions as $name)<option value="{{ $name }}"></option>@endforeach
+                        </datalist>
                     </div>
 
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Category <span class="text-red-500">*</span></label>
-                        <input type="text" id="categorySelect" value="{{ $defect->category }}" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
-                    </div>
-
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Element Type <span class="text-red-500">*</span></label>
-                        <input type="text" id="typeSelect" value="{{ $defect->type }}" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Element <span class="text-red-500">*</span></label>
+                        <input type="text" id="categorySelect" list="elementOptions" value="{{ $defect->category }}" placeholder="Type or pick an element" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <datalist id="elementOptions">
+                            @foreach($elementOptions as $name)<option value="{{ $name }}"></option>@endforeach
+                        </datalist>
                     </div>
 
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Defect <span class="text-red-500">*</span></label>
-                        <input type="text" id="defectSelect" value="{{ $defect->defect }}" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <input type="text" id="defectSelect" list="defectOptions" value="{{ $defect->defect }}" placeholder="Type or pick a defect" class="w-full px-4 py-2 border rounded-lg focus:ring-blue-500" required>
+                        <datalist id="defectOptions">
+                            @foreach($defectOptions as $name)<option value="{{ $name }}"></option>@endforeach
+                        </datalist>
                     </div>
 
                     <div>
@@ -309,7 +313,6 @@
         fd.append('_token', '{{ csrf_token() }}');
         fd.append('location', $('#locationSelect').val());
         fd.append('category', $('#categorySelect').val());
-        fd.append('type', $('#typeSelect').val());
         fd.append('defect', $('#defectSelect').val());
         fd.append('description', $('#descriptionInput').val());
         fd.append('mx', $('#mx').val());

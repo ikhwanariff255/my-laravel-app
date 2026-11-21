@@ -117,7 +117,14 @@
                 <div>
                     <h3 class="text-lg font-bold text-gray-800">Defects & Damages List</h3>
                     <p class="text-sm text-gray-500">Total defects recorded: <span
-                            class="font-bold text-blue-600">{{ $inspection->defects->count() }}</span></p>
+                            class="font-bold text-blue-600">{{ $inspection->defects->count() }}</span>
+                        @php $incompleteCount = $inspection->defects->filter->needsCompletion()->count(); @endphp
+                        @if ($incompleteCount > 0)
+                            <span class="ml-2 px-2 py-0.5 bg-amber-100 text-amber-800 text-xs font-bold rounded">
+                                <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ $incompleteCount }} need completion
+                            </span>
+                        @endif
+                    </p>
                 </div>
                 <a href="{{ route('defects.rapid', $inspection->id) }}"
                     class="px-4 py-2 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 font-bold rounded-lg text-sm transition-colors whitespace-nowrap">
@@ -131,7 +138,7 @@
                         <tr class="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider">
                             <th class="py-3 px-6 font-semibold whitespace-nowrap">No.</th>
                             <th class="py-3 px-6 font-semibold whitespace-nowrap">Location</th>
-                            <th class="py-3 px-6 font-semibold min-w-[120px]">Category / Type</th>
+                            <th class="py-3 px-6 font-semibold min-w-[120px]">Element</th>
                             <th class="py-3 px-6 font-semibold min-w-[150px]">Issue (Defect)</th>
                             <th class="py-3 px-6 font-semibold whitespace-nowrap">Images</th>
                             <th class="py-3 px-6 font-semibold text-center whitespace-nowrap">Action</th>
@@ -139,13 +146,22 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100 text-sm text-gray-700">
                         @forelse($defects as $index => $defect)
-                            <tr class="hover:bg-gray-50 transition-colors">
+                            <tr class="transition-colors {{ $defect->needsCompletion() ? 'bg-amber-50/60 hover:bg-amber-50' : 'hover:bg-gray-50' }}">
                                 <td class="py-4 px-6 font-medium text-gray-400">{{ $defects->firstItem() + $index }}</td>
-                                <td class="py-4 px-6 font-bold text-gray-900">{{ $defect->location }}</td>
+                                <td class="py-4 px-6 font-bold text-gray-900">
+                                    {{ $defect->location ?: '-' }}
+                                    @if ($defect->needsCompletion())
+                                        <span class="block mt-1 w-max whitespace-nowrap px-2 py-0.5 bg-amber-100 text-amber-800 text-[11px] font-bold rounded"
+                                            title="Location, element or remarks still empty">
+                                            <i class="fa-solid fa-pen-to-square mr-1"></i>Needs completion
+                                        </span>
+                                    @endif
+                                </td>
                                 <td class="py-4 px-6">
-                                    <span
-                                        class="block text-xs font-semibold text-gray-500 uppercase">{{ $defect->category }}</span>
-                                    <span class="block mt-1">{{ $defect->type }}</span>
+                                    <span class="block text-xs font-semibold text-gray-500 uppercase">{{ $defect->category ?: '-' }}</span>
+                                    @if ($defect->type)
+                                        <span class="block mt-1 text-xs text-gray-400">{{ $defect->type }}</span>
+                                    @endif
                                 </td>
                                 <td class="py-4 px-6">
                                     <p class="font-bold text-red-600">{{ $defect->defect }}</p>

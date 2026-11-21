@@ -7,6 +7,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InspectionController;
 use App\Http\Controllers\InvoiceController; // Ditambah untuk Modul Invoice
 use App\Http\Controllers\LeaveController;
+use App\Http\Controllers\MasterOptionController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\UserController;
@@ -91,6 +92,13 @@ Route::middleware('auth')->group(function () {
         Route::get('/cashflow/{id}/receipt', [CashFlowController::class, 'receipt'])->whereNumber('id')->name('cashflow.receipt');
 
         Route::get('/reports/part-time', [ReportController::class, 'partTimeWages'])->name('reports.part_time');
+
+        // Master lists (Location / Element / Defect pick lists)
+        Route::get('/master-lists', [MasterOptionController::class, 'index'])->name('master-options.index');
+        Route::post('/master-lists', [MasterOptionController::class, 'store'])->name('master-options.store');
+        Route::post('/master-lists/reorder', [MasterOptionController::class, 'reorder'])->name('master-options.reorder');
+        Route::patch('/master-lists/{option}', [MasterOptionController::class, 'update'])->name('master-options.update');
+        Route::delete('/master-lists/{option}', [MasterOptionController::class, 'destroy'])->name('master-options.destroy');
     });
 
     // ================= ATTENDANCE =================

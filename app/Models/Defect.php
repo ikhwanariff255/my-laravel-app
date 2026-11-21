@@ -31,6 +31,15 @@ class Defect extends Model
 
     protected $appends = ['image_urls'];
 
+    /**
+     * True when the office still has to fill in details the report needs
+     * (e.g. a defect recorded on site with only the defect name and pin).
+     */
+    public function needsCompletion(): bool
+    {
+        return blank($this->location) || blank($this->category) || blank($this->desc);
+    }
+
     public function getImageUrlsAttribute()
     {
         if (empty($this->img)) return [];

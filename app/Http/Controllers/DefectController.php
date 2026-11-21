@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Defect;
 use App\Models\Inspection;
+use App\Models\MasterOption;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage; 
@@ -12,7 +13,19 @@ class DefectController extends Controller
 {
     public function createRapid(Inspection $inspection)
     {
-        return view('defects.add_items', compact('inspection'));
+        return view('defects.add_items', array_merge(compact('inspection'), $this->pickLists()));
+    }
+
+    /**
+     * Active Location / Element / Defect choices from Master Lists.
+     */
+    private function pickLists(): array
+    {
+        return [
+            'locationOptions' => MasterOption::namesFor('location'),
+            'elementOptions' => MasterOption::namesFor('element'),
+            'defectOptions' => MasterOption::namesFor('defect'),
+        ];
     }
 
     public function storeRapid(Request $request, Inspection $inspection)
@@ -30,10 +43,9 @@ class DefectController extends Controller
         $defect->inspection_id = $inspection->id;
         $defect->user_id = Auth::id();
         $defect->location = $request->location;
-        $defect->category = $request->category;
-        $defect->type = $request->type;
-        $defect->defect = $request->defect; 
-        $defect->desc = $request->description; 
+        $defect->category = $request->category;   // shown as "Element" in UI and reports
+        $defect->defect = $request->defect;
+        $defect->desc = $request->description;
         $defect->mark_x = $request->mx ?? 0;
         $defect->mark_y = $request->my ?? 0;
         $defect->img = $imagePaths; 
@@ -50,16 +62,16 @@ class DefectController extends Controller
     public function edit(Defect $defect)
     {
         $inspection = $defect->inspection;
-        return view('defects.edit', compact('defect', 'inspection'));
+        return view('defects.edit', array_merge(compact('defect', 'inspection'), $this->pickLists()));
     }
 
     // Proses Update Data
     public function update(Request $request, Defect $defect)
     {
+        // Element Type (defects.type) is no longer edited; existing values are kept.
         $defect->location = $request->location;
         $defect->category = $request->category;
-        $defect->type = $request->type;
-        $defect->defect = $request->defect; 
+        $defect->defect = $request->defect;
         $defect->desc = $request->description; 
         $defect->mark_x = $request->mx ?? $defect->mark_x;
         $defect->mark_y = $request->my ?? $defect->mark_y;

@@ -113,6 +113,12 @@
                         <span>Leave Approvals</span>
                     </a>
 
+                    <!-- Master Lists (Location / Element / Defect) -->
+                    <a href="{{ route('master-options.index') }}" class="flex items-center px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('master-options.*') ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }} transition-colors">
+                        <i class="fa-solid fa-list-check w-6"></i>
+                        <span>Master Lists</span>
+                    </a>
+
                     <!-- Attendance Dashboard incl. records (Exclusive to Owner) -->
                     @if(Auth::user()->role == 'owner')
                     <a href="{{ route('attendance.monthly') }}" class="flex items-center px-4 py-3 text-sm font-medium rounded-lg {{ request()->routeIs('attendance.monthly') ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }} transition-colors">
