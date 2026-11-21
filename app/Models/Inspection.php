@@ -36,6 +36,19 @@ class Inspection extends Model
         return $this->belongsToMany(User::class, 'inspection_user', 'inspection_id', 'user_id');
     }
 
+    /**
+     * Inspections a user has been assigned to (inspection_user pivot).
+     */
+    public function scopeAssignedTo($query, User $user)
+    {
+        return $query->whereHas('staffs', fn ($q) => $q->where('users.id', $user->id));
+    }
+
+    public function isAssignedTo(User $user): bool
+    {
+        return $this->staffs()->where('users.id', $user->id)->exists();
+    }
+
     protected $appends = ['image_url', 'layout_url'];
 
     // Generate local public URL for the main image

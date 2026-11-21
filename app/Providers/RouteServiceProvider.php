@@ -24,8 +24,15 @@ class RouteServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // A sync from the inspector app sends one request per defect and per
+        // photo, so allow bursts of a few hundred requests per user.
         RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
+            return Limit::perMinute(300)->by($request->user()?->id ?: $request->ip());
+        });
+
+        // Brute-force protection for the app's login endpoint.
+        RateLimiter::for('api-login', function (Request $request) {
+            return Limit::perMinute(5)->by(strtolower((string) $request->input('login')).'|'.$request->ip());
         });
 
         $this->routes(function () {
