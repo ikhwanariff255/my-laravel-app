@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Inspection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -61,6 +62,35 @@ class DefectPhotoZips
             return;
         }
         Cache::put(self::key($inspectionId), array_merge($state, $changes, ['updated' => now()->getTimestamp()]), self::KEEP_SECONDS);
+    }
+
+    /** What the page needs to show a build: progress and where to poll / download. */
+    public static function payload(Inspection $inspection, array $state): array
+    {
+        return [
+            'status' => self::isStale($state) ? 'failed' : $state['status'],
+            'done' => $state['done'],
+            'total' => $state['total'],
+            'status_url' => route('inspection.photos.status', [$inspection, 'token' => $state['token']]),
+            'download_url' => route('inspection.photos', [$inspection, 'token' => $state['token']]),
+        ];
+    }
+
+    /**
+     * A build to pick up again when the inspection page is opened: one still
+     * running, or a finished ZIP waiting to be downloaded.
+     */
+    public static function resumable(Inspection $inspection): ?array
+    {
+        $state = self::get($inspection->id);
+        if (! $state || ! in_array($state['status'], ['working', 'ready'], true) || self::isStale($state)) {
+            return null;
+        }
+        if ($state['status'] === 'ready' && ! is_file(self::path($inspection->id, $state['token']))) {
+            return null;
+        }
+
+        return self::payload($inspection, $state);
     }
 
     public static function isStale(array $state): bool

@@ -125,6 +125,24 @@ class DefectPhotoExportTest extends TestCase
         Bus::assertDispatchedAfterResponseTimes(BuildDefectPhotoZip::class, 2);
     }
 
+    public function test_reopened_page_picks_up_a_running_build(): void
+    {
+        Storage::fake('public');
+        Bus::fake();
+        $owner = $this->user('owner');
+        $inspection = $this->inspectionWithPhotos($owner);
+
+        $this->actingAs($owner)->get(route('inspection.show', $inspection))->assertSee("data-resume='null'", false);
+
+        $started = $this->postJson(route('inspection.photos.start', $inspection))->json();
+        $html = $this->get(route('inspection.show', $inspection))->getContent();
+        preg_match("/data-resume='([^']*)'/", $html, $m);
+        $resume = json_decode(html_entity_decode($m[1]), true);
+
+        $this->assertSame('working', $resume['status']);
+        $this->assertSame($started['status_url'], $resume['status_url']);
+    }
+
     public function test_download_needs_the_right_token(): void
     {
         Storage::fake('public');

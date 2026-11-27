@@ -198,7 +198,7 @@ class InspectionController extends Controller
             BuildDefectPhotoZip::dispatchAfterResponse($inspection->id, $state['token']);
         }
 
-        return response()->json($this->photoZipState($inspection, $state) + ['joined' => ! $isNew]);
+        return response()->json(DefectPhotoZips::payload($inspection, $state) + ['joined' => ! $isNew]);
     }
 
     public function photoStatus(Request $request, Inspection $inspection)
@@ -207,11 +207,7 @@ class InspectionController extends Controller
         if (! $state || $state['token'] !== $request->query('token')) {
             return response()->json(['status' => 'expired']);
         }
-        if (DefectPhotoZips::isStale($state)) {
-            $state['status'] = 'failed';
-        }
-
-        return response()->json($this->photoZipState($inspection, $state));
+        return response()->json(DefectPhotoZips::payload($inspection, $state));
     }
 
     public function downloadPhotos(Request $request, Inspection $inspection, DefectPhotoExport $export)
@@ -223,17 +219,6 @@ class InspectionController extends Controller
             'This ZIP is no longer available. Please press Download Defect Photos again.');
 
         return response()->download($path, $export->fileName($inspection), ['Content-Type' => 'application/zip']);
-    }
-
-    private function photoZipState(Inspection $inspection, array $state): array
-    {
-        return [
-            'status' => $state['status'],
-            'done' => $state['done'],
-            'total' => $state['total'],
-            'status_url' => route('inspection.photos.status', [$inspection, 'token' => $state['token']]),
-            'download_url' => route('inspection.photos', [$inspection, 'token' => $state['token']]),
-        ];
     }
 
     public function downloadPDF($id, $template_type)

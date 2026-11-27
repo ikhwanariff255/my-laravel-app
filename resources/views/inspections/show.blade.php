@@ -111,6 +111,7 @@
             @if (Gate::allows('manage-system') && $inspection->defects->contains(fn ($d) => ! empty($d->img)))
                 <a href="#" id="photoZipBtn" role="button"
                     data-start="{{ route('inspection.photos.start', $inspection) }}"
+                    data-resume='@json(\App\Support\DefectPhotoZips::resumable($inspection))'
                     class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-xl text-sm transition-colors shadow-sm border border-emerald-200 flex items-center justify-center">
                     <i class="fa-solid fa-file-zipper mr-2 text-lg"></i> <span>Download Defect Photos (ZIP)</span>
                 </a>
