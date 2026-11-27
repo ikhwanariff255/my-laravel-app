@@ -19,3 +19,6 @@ yarn-error.log
 /.vscode
 
 CLAUDE.local.md
+
+# phpMyAdmin must never live in the web root
+/public/phpmyadmin
