@@ -25,6 +25,9 @@ class DefectPhotoStamper
 
     private string $font;
 
+    /** @var array<string, GdImage> shrunk plans, see drawPlan() */
+    private array $planCache = [];
+
     public function __construct(?string $fontPath = null)
     {
         $this->font = $fontPath ?? resource_path('fonts/DejaVuSans.ttf');
@@ -98,13 +101,10 @@ class DefectPhotoStamper
         if ($side === $size) {
             return $square;
         }
+        // Bicubic keeps enlarged photos smooth. (A sharpen pass was tried here but
+        // took about 0.7 s per photo for very little visible gain.)
         $out = imagescale($square, $size, $size, IMG_BICUBIC);
         imagedestroy($square);
-
-        if ($side < $size) {
-            // Enlarging softens the picture a little; a light sharpen brings the edges back.
-            imageconvolution($out, [[-1, -1, -1], [-1, 24, -1], [-1, -1, -1]], 16, 0);
-        }
 
         return $out;
     }
@@ -137,9 +137,21 @@ class DefectPhotoStamper
         $boxW = $tw + 2 * $inner;
         $boxH = $th + 2 * $inner;
 
+        // Shrinking the large plan is the slow part, and most defects of an
+        // inspection share the same crop, so keep each shrunk plan and reuse it.
+        $key = spl_object_id($plan)."|{$cx},{$cy},{$cw},{$ch},{$tw},{$th},{$inner}";
+        if (! isset($this->planCache[$key])) {
+            if (count($this->planCache) >= 20) {
+                array_map('imagedestroy', $this->planCache);
+                $this->planCache = [];
+            }
+            $shrunk = imagecreatetruecolor($boxW, $boxH);
+            imagefill($shrunk, 0, 0, imagecolorallocate($shrunk, 255, 255, 255));
+            imagecopyresampled($shrunk, $plan, $inner, $inner, $cx, $cy, $tw, $th, $cw, $ch);
+            $this->planCache[$key] = $shrunk;
+        }
         $box = imagecreatetruecolor($boxW, $boxH);
-        imagefill($box, 0, 0, imagecolorallocate($box, 255, 255, 255));
-        imagecopyresampled($box, $plan, $inner, $inner, $cx, $cy, $tw, $th, $cw, $ch);
+        imagecopy($box, $this->planCache[$key], 0, 0, 0, 0, $boxW, $boxH);
 
         $dx = $inner + (int) round(($pw * $markX / 100 - $cx) * $scale);
         $dy = $inner + (int) round(($ph * $markY / 100 - $cy) * $scale);

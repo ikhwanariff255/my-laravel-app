@@ -1,7 +1,7 @@
 {{--
-    Loading popup for "Download Defect Photos (ZIP)". The ZIP is fetched in a
-    hidden frame so the page stays put; the server answers with a status
-    cookie (ready / busy / empty) that tells the popup when to close.
+    Loading popup for "Download Defect Photos (ZIP)". The server builds the ZIP
+    in the background; this popup starts it, shows the real progress while
+    polling, then downloads the finished file in a hidden frame.
 --}}
 <style>
     .pz-overlay { position: fixed; inset: 0; z-index: 9999; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .55); backdrop-filter: blur(2px); }
@@ -16,6 +16,7 @@
     @keyframes pz-spin { to { transform: rotate(360deg); } }
     .pz-title { font-size: 17px; font-weight: 800; color: #1f2937; }
     .pz-text { margin-top: 6px; font-size: 13px; color: #6b7280; line-height: 1.5; }
+    .pz-progress { margin-top: 10px; font-size: 13px; font-weight: 700; color: #047857; }
     .pz-close { margin-top: 16px; display: none; padding: 8px 18px; border-radius: 12px; background: #f3f4f6; color: #374151; font-weight: 700; font-size: 13px; }
     .pz-close:hover { background: #e5e7eb; }
 </style>
@@ -27,6 +28,7 @@
             <div class="pz-icon"><i class="fa-solid fa-file-zipper" id="photoZipIcon"></i></div>
         </div>
         <div class="pz-title" id="photoZipTitle">Preparing defect photos</div>
+        <div class="pz-progress" id="photoZipProgress"></div>
         <div class="pz-text" id="photoZipText"></div>
         <button type="button" class="pz-close" id="photoZipClose">Close</button>
     </div>
@@ -42,52 +44,45 @@
     const wave = document.getElementById('photoZipWave');
     const icon = document.getElementById('photoZipIcon');
     const title = document.getElementById('photoZipTitle');
+    const progress = document.getElementById('photoZipProgress');
     const text = document.getElementById('photoZipText');
     const closeBtn = document.getElementById('photoZipClose');
     const frame = document.getElementById('photoZipFrame');
-    const COOKIE = 'defect_photos_status';
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
     const SIZE = 140;
 
-    let running = false, token = null, timer = null, started = 0, expected = 10;
+    let running = false, timer = null, failures = 0;
 
     function setLevel(pct) {
         // The wave's top edge sits at the water line; it overshoots a little so the crest shows.
-        wave.style.top = (SIZE - SIZE * pct / 100 - 10) + 'px';
+        wave.style.top = (SIZE - SIZE * Math.max(3, Math.min(100, pct)) / 100 - 10) + 'px';
     }
 
-    function readStatus() {
-        const m = document.cookie.match(new RegExp('(?:^|; )' + COOKIE + '=([^;]*)'));
-        if (!m) return null;
-        const [t, s] = decodeURIComponent(m[1]).split(':');
-        return t === token ? s : null;
+    function show(state) {
+        const pct = state.total ? state.done / state.total * 100 : 0;
+        setLevel(pct);
+        progress.textContent = state.done + ' of ' + state.total + ' photos (' + Math.floor(pct) + '%)';
     }
 
-    function clearStatus() {
-        document.cookie = COOKIE + '=; Max-Age=0; path=/';
-    }
-
-    function finish(kind) {
-        clearInterval(timer);
+    function finish(kind, extra) {
+        clearTimeout(timer);
         running = false;
-        clearStatus();
         if (kind === 'ready') {
             setLevel(100);
             icon.className = 'fa-solid fa-check';
             title.textContent = 'Download started';
+            progress.textContent = '';
             text.textContent = 'Check your Downloads folder.';
-            setTimeout(close, 1500);
+            setTimeout(close, 1800);
             return;
         }
         setLevel(0);
+        progress.textContent = '';
         icon.className = 'fa-solid fa-triangle-exclamation';
-        title.textContent = {
-            busy: 'Already being prepared',
-            empty: 'No photos to download',
-        }[kind] || 'Something went wrong';
-        text.textContent = {
-            busy: 'These photos are already being prepared from another tab or click. Please wait for that download to finish.',
-            empty: 'This inspection has no defect photos yet.',
-        }[kind] || 'The photos could not be prepared. Please try again.';
+        title.textContent = kind === 'empty' ? 'No photos to download' : 'Something went wrong';
+        text.textContent = kind === 'empty'
+            ? 'This inspection has no defect photos yet.'
+            : (extra || 'The photos could not be prepared. Please try again.');
         closeBtn.style.display = 'inline-block';
     }
 
@@ -96,54 +91,57 @@
         closeBtn.style.display = 'none';
     }
 
-    function tick() {
-        const s = readStatus();
-        if (s) return finish(s);
-        // No real progress from the server, so the water rises towards 90%
-        // over the expected time and slows down near the top.
-        const t = (Date.now() - started) / 1000;
-        setLevel(90 * (1 - Math.exp(-2 * t / expected)));
-        if (t > 360) finish('error');
+    function handle(state) {
+        if (state.status === 'working') {
+            show(state);
+            timer = setTimeout(function () { poll(state.status_url); }, 1500);
+        } else if (state.status === 'ready') {
+            show(state);
+            frame.src = state.download_url;
+            finish('ready');
+        } else if (state.status === 'expired') {
+            finish('failed', 'This download was replaced or has expired. Please press the button again.');
+        } else {
+            finish(state.status);
+        }
+    }
+
+    function poll(url) {
+        fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(function (state) { failures = 0; handle(state); })
+            .catch(function () {
+                // A brief network blip should not end the wait; give up after about a minute.
+                if (++failures > 40) return finish('failed');
+                timer = setTimeout(function () { poll(url); }, 1500);
+            });
     }
 
     btn.addEventListener('click', function (e) {
         e.preventDefault();
-        if (running) {
-            popup.classList.add('is-open');
-            return;
-        }
+        popup.classList.add('is-open');
+        if (running) return;
         running = true;
-        token = Math.random().toString(36).slice(2) + Date.now().toString(36);
-        clearStatus();
+        failures = 0;
 
-        const photos = parseInt(btn.dataset.photos || '0', 10);
-        expected = Math.max(4, photos * 0.3);
-        started = Date.now();
         setLevel(3);
         icon.className = 'fa-solid fa-file-zipper';
         title.textContent = 'Preparing defect photos';
-        text.textContent = photos + ' photo(s). This can take a minute. You can switch tabs, but please do not close this page.';
-        closeBtn.style.display = 'none';
-        popup.classList.add('is-open');
+        progress.textContent = 'Starting...';
+        text.textContent = 'Large inspections can take a few minutes. You can switch tabs or close this box; the photos keep being prepared. Press the button again to come back to it.';
+        closeBtn.style.display = 'inline-block';
 
-        frame.src = btn.href + (btn.href.includes('?') ? '&' : '?') + 'token=' + token;
-        timer = setInterval(tick, 400);
-    });
-
-    // A download does not load the frame; an error page does.
-    frame.addEventListener('load', function () {
-        if (!running || !frame.src) return;
-        setTimeout(function () {
-            if (running) finish(readStatus() || 'error');
-        }, 500);
+        fetch(btn.dataset.start, {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            credentials: 'same-origin',
+        })
+            .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(handle)
+            .catch(function () { finish('failed'); });
     });
 
     closeBtn.addEventListener('click', close);
-
-    // Leaving the page cancels the download: ask first.
-    window.addEventListener('beforeunload', function (e) {
-        if (running) { e.preventDefault(); e.returnValue = ''; }
-    });
 })();
 </script>
 @endpush

@@ -17,21 +17,30 @@ class DefectPhotoExport
     public function __construct(private DefectPhotoStamper $stamper) {}
 
     /**
-     * @return array{path: string, count: int} temporary ZIP file (caller deletes it)
+     * Writes the ZIP to $zipPath and returns how many photos went in.
+     *
+     * Stamped photos are written to a scratch folder and added by file, so a
+     * ZIP of hundreds of photos does not have to fit in memory.
+     *
+     * @param  callable(int $done, int $total): void|null  $progress
      */
-    public function build(Inspection $inspection): array
+    public function build(Inspection $inspection, string $zipPath, ?callable $progress = null): int
     {
         $disk = Storage::disk('public');
         $plan = $this->loadPlan($inspection);
         $focus = $inspection->layout_focus;
+        $defects = $inspection->defects()->orderBy('id')->get()->values();
+        $total = $this->photoCount($inspection);
 
-        $path = tempnam(sys_get_temp_dir(), 'dphotos');
+        $scratch = $zipPath.'.parts';
+        @mkdir($scratch, 0775, true);
         $zip = new ZipArchive;
-        $zip->open($path, ZipArchive::OVERWRITE);
+        $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
 
         $count = 0;
+        $seen = 0;
         // Numbered in defect order so the numbers match the report.
-        foreach ($inspection->defects()->orderBy('id')->get()->values() as $i => $defect) {
+        foreach ($defects as $i => $defect) {
             $photos = array_values(array_filter((array) $defect->img));
             $hasPin = (float) $defect->mark_x > 0 || (float) $defect->mark_y > 0;
             $name = sprintf('%03d', $i + 1).' - '.implode(' - ', array_filter([
@@ -40,24 +49,26 @@ class DefectPhotoExport
             ]));
 
             foreach ($photos as $k => $photoPath) {
-                if (! $disk->exists($photoPath)) {
-                    continue;
-                }
-                $jpeg = $this->stamper->stamp(
+                $seen++;
+                $jpeg = $disk->exists($photoPath) ? $this->stamper->stamp(
                     $disk->get($photoPath),
                     [(string) $defect->location, (string) $defect->defect],
                     $hasPin ? $plan : null,
                     $focus,
                     $hasPin ? (float) $defect->mark_x : null,
                     $hasPin ? (float) $defect->mark_y : null,
-                );
-                if ($jpeg === null) {
-                    continue;
+                ) : null;
+                if ($jpeg !== null) {
+                    $part = $scratch.'/'.$seen.'.jpg';
+                    file_put_contents($part, $jpeg);
+                    $entry = $name.' ('.($k + 1).').jpg';
+                    $zip->addFile($part, $entry);
+                    $zip->setCompressionName($entry, ZipArchive::CM_STORE); // JPEGs do not shrink
+                    $count++;
                 }
-                $entry = $name.' ('.($k + 1).').jpg';
-                $zip->addFromString($entry, $jpeg);
-                $zip->setCompressionName($entry, ZipArchive::CM_STORE); // JPEGs do not shrink
-                $count++;
+                if ($progress) {
+                    $progress($seen, $total);
+                }
             }
         }
 
@@ -65,8 +76,15 @@ class DefectPhotoExport
         if ($plan) {
             imagedestroy($plan);
         }
+        array_map('unlink', glob($scratch.'/*.jpg') ?: []);
+        @rmdir($scratch);
 
-        return ['path' => $path, 'count' => $count];
+        return $count;
+    }
+
+    public function photoCount(Inspection $inspection): int
+    {
+        return $inspection->defects()->get(['img'])->sum(fn ($d) => count(array_filter((array) $d->img)));
     }
 
     public function fileName(Inspection $inspection): string

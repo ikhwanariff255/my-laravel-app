@@ -5,12 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\CompanySetting;
 use App\Models\Inspection;
 use App\Models\User;
+use App\Jobs\BuildDefectPhotoZip;
 use App\Support\DefectPhotoExport;
+use App\Support\DefectPhotoZips;
 use App\Support\PlanEnhancer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -181,43 +182,59 @@ class InspectionController extends Controller
         return redirect()->route('inspection.index')->with('success', 'Maklumat projek berjaya dikemaskini!');
     }
 
-    /** ZIP of every defect photo, stamped with location, defect and a small plan. */
-    public function downloadPhotos(Request $request, Inspection $inspection, DefectPhotoExport $export)
+    /*
+     * ZIP of every defect photo, stamped with location, defect and a small plan.
+     * Built in the background (see DefectPhotoZips): start, poll status, download.
+     */
+    public function startPhotos(Inspection $inspection, DefectPhotoExport $export)
     {
-        // The page's loading popup sends a token and watches this cookie to know
-        // when the request is over and how it ended (ready, busy or empty).
-        $token = preg_replace('/[^A-Za-z0-9]/', '', (string) $request->query('token')) ?: 'none';
-        $status = fn (string $s) => cookie(self::PHOTO_STATUS_COOKIE, "{$token}:{$s}", 5, null, null, null, false);
-
-        // One ZIP per inspection at a time: repeated clicks or a second tab must
-        // not make the server build the same ZIP again.
-        $lock = Cache::lock("defect-photos:{$inspection->id}", 600);
-        if (! $lock->get()) {
-            return response()->noContent()->withCookie($status('busy'));
+        $total = $export->photoCount($inspection);
+        if ($total === 0) {
+            return response()->json(['status' => 'empty']);
         }
 
-        try {
-            ini_set('memory_limit', '512M');
-            set_time_limit(300);
-            $zip = $export->build($inspection);
-        } finally {
-            $lock->release();
+        ['state' => $state, 'isNew' => $isNew] = DefectPhotoZips::start($inspection->id, $total);
+        if ($isNew) {
+            BuildDefectPhotoZip::dispatchAfterResponse($inspection->id, $state['token']);
         }
 
-        if ($zip['count'] === 0) {
-            @unlink($zip['path']);
-
-            return response()->noContent()->withCookie($status('empty'));
-        }
-
-        $response = response()->download($zip['path'], $export->fileName($inspection), ['Content-Type' => 'application/zip'])
-            ->deleteFileAfterSend(true);
-        $response->headers->setCookie($status('ready'));
-
-        return $response;
+        return response()->json($this->photoZipState($inspection, $state) + ['joined' => ! $isNew]);
     }
 
-    public const PHOTO_STATUS_COOKIE = 'defect_photos_status';
+    public function photoStatus(Request $request, Inspection $inspection)
+    {
+        $state = DefectPhotoZips::get($inspection->id);
+        if (! $state || $state['token'] !== $request->query('token')) {
+            return response()->json(['status' => 'expired']);
+        }
+        if (DefectPhotoZips::isStale($state)) {
+            $state['status'] = 'failed';
+        }
+
+        return response()->json($this->photoZipState($inspection, $state));
+    }
+
+    public function downloadPhotos(Request $request, Inspection $inspection, DefectPhotoExport $export)
+    {
+        $state = DefectPhotoZips::get($inspection->id);
+        $token = (string) $request->query('token');
+        $path = $state ? DefectPhotoZips::path($inspection->id, $state['token']) : null;
+        abort_unless($state && $state['status'] === 'ready' && hash_equals($state['token'], $token) && is_file($path), 404,
+            'This ZIP is no longer available. Please press Download Defect Photos again.');
+
+        return response()->download($path, $export->fileName($inspection), ['Content-Type' => 'application/zip']);
+    }
+
+    private function photoZipState(Inspection $inspection, array $state): array
+    {
+        return [
+            'status' => $state['status'],
+            'done' => $state['done'],
+            'total' => $state['total'],
+            'status_url' => route('inspection.photos.status', [$inspection, 'token' => $state['token']]),
+            'download_url' => route('inspection.photos', [$inspection, 'token' => $state['token']]),
+        ];
+    }
 
     public function downloadPDF($id, $template_type)
     {

@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\BuildDefectPhotoZip;
 use App\Models\Defect;
 use App\Models\Inspection;
 use App\Models\User;
 use App\Support\DefectPhotoStamper;
+use App\Support\DefectPhotoZips;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -58,13 +61,21 @@ class DefectPhotoExportTest extends TestCase
         return $inspection;
     }
 
-    public function test_admin_downloads_a_zip_of_square_stamped_photos(): void
+    public function test_admin_starts_a_zip_watches_progress_and_downloads_it(): void
     {
         Storage::fake('public');
         $owner = $this->user('owner');
         $inspection = $this->inspectionWithPhotos($owner);
 
-        $res = $this->actingAs($owner)->get(route('inspection.photos', $inspection))->assertOk();
+        // The reply comes back straight away; the ZIP is built after it.
+        $start = $this->actingAs($owner)->postJson(route('inspection.photos.start', $inspection))
+            ->assertOk()
+            ->assertJson(['status' => 'working', 'done' => 0, 'total' => 3, 'joined' => false]);
+
+        $status = $this->getJson($start->json('status_url'))
+            ->assertOk()->assertJson(['status' => 'ready', 'done' => 3, 'total' => 3]);
+
+        $res = $this->get($status->json('download_url'))->assertOk();
         $this->assertStringContainsString('Rumah Test 1 - Defect Photos.zip', $res->headers->get('content-disposition'));
 
         $zip = new ZipArchive;
@@ -85,6 +96,57 @@ class DefectPhotoExportTest extends TestCase
         $zip->close();
     }
 
+    public function test_second_click_joins_the_running_build_instead_of_starting_another(): void
+    {
+        Storage::fake('public');
+        Bus::fake();
+        $owner = $this->user('owner');
+        $inspection = $this->inspectionWithPhotos($owner);
+
+        $first = $this->actingAs($owner)->postJson(route('inspection.photos.start', $inspection))->json();
+        $second = $this->postJson(route('inspection.photos.start', $inspection))->assertJson(['joined' => true])->json();
+
+        $this->assertSame($first['status_url'], $second['status_url']);
+        Bus::assertDispatchedAfterResponseTimes(BuildDefectPhotoZip::class, 1);
+    }
+
+    public function test_a_build_that_stopped_reporting_is_shown_as_failed_and_can_be_restarted(): void
+    {
+        Storage::fake('public');
+        Bus::fake();
+        $owner = $this->user('owner');
+        $inspection = $this->inspectionWithPhotos($owner);
+
+        $first = $this->actingAs($owner)->postJson(route('inspection.photos.start', $inspection))->json();
+        $this->travel(DefectPhotoZips::STALE_SECONDS + 5)->seconds();
+
+        $this->getJson($first['status_url'])->assertJson(['status' => 'failed']);
+        $this->postJson(route('inspection.photos.start', $inspection))->assertJson(['joined' => false]);
+        Bus::assertDispatchedAfterResponseTimes(BuildDefectPhotoZip::class, 2);
+    }
+
+    public function test_download_needs_the_right_token(): void
+    {
+        Storage::fake('public');
+        $owner = $this->user('owner');
+        $inspection = $this->inspectionWithPhotos($owner);
+        $this->actingAs($owner)->postJson(route('inspection.photos.start', $inspection));
+
+        $this->get(route('inspection.photos', [$inspection, 'token' => 'wrong']))->assertNotFound();
+        $this->getJson(route('inspection.photos.status', [$inspection, 'token' => 'wrong']))->assertJson(['status' => 'expired']);
+    }
+
+    public function test_inspection_without_photos_says_so(): void
+    {
+        $owner = $this->user('owner');
+        $inspection = Inspection::create([
+            'user_id' => $owner->id, 'title' => 'Empty', 'clientname' => 'C', 'address' => 'A',
+            'state' => 'Selangor', 'type' => 'Residential',
+        ]);
+
+        $this->actingAs($owner)->postJson(route('inspection.photos.start', $inspection))->assertJson(['status' => 'empty']);
+    }
+
     public function test_button_shows_on_the_inspection_page_for_admin_only(): void
     {
         Storage::fake('public');
@@ -97,39 +159,14 @@ class DefectPhotoExportTest extends TestCase
             ->assertDontSee('Download Defect Photos (ZIP)');
     }
 
-    public function test_finished_download_tells_the_page_with_a_status_cookie(): void
-    {
-        Storage::fake('public');
-        $owner = $this->user('owner');
-        $inspection = $this->inspectionWithPhotos($owner);
-
-        $this->actingAs($owner)->get(route('inspection.photos', [$inspection, 'token' => 'abc123']))
-            ->assertOk()->assertCookie('defect_photos_status', 'abc123:ready', false);
-
-        // The lock is released afterwards, so a second download works.
-        $this->get(route('inspection.photos', [$inspection, 'token' => 'def456']))->assertOk();
-    }
-
-    public function test_second_request_while_one_is_running_is_refused_without_work(): void
-    {
-        Storage::fake('public');
-        $owner = $this->user('owner');
-        $inspection = $this->inspectionWithPhotos($owner);
-        $running = \Illuminate\Support\Facades\Cache::lock("defect-photos:{$inspection->id}", 600);
-        $running->get();
-
-        $this->actingAs($owner)->get(route('inspection.photos', [$inspection, 'token' => 'abc123']))
-            ->assertNoContent()->assertCookie('defect_photos_status', 'abc123:busy', false);
-
-        $running->release();
-    }
-
-    public function test_staff_cannot_download_photos(): void
+    public function test_staff_cannot_start_or_download_photos(): void
     {
         Storage::fake('public');
         $inspection = $this->inspectionWithPhotos($this->user('owner'));
+        $this->actingAs($this->user('staff'));
 
-        $this->actingAs($this->user('staff'))->get(route('inspection.photos', $inspection))->assertForbidden();
+        $this->postJson(route('inspection.photos.start', $inspection))->assertForbidden();
+        $this->get(route('inspection.photos', [$inspection, 'token' => 'x']))->assertForbidden();
     }
 
     public function test_stamp_draws_the_plan_with_a_red_dot_at_the_pin(): void

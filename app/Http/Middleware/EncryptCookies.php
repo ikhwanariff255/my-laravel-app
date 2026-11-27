@@ -12,7 +12,6 @@ class EncryptCookies extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        // Read by the page's JavaScript to close the "preparing photos" popup.
-        \App\Http\Controllers\InspectionController::PHOTO_STATUS_COOKIE,
+        //
     ];
 }
