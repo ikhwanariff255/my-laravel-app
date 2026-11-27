@@ -128,6 +128,31 @@ class MobileApiTest extends TestCase
         $this->assertCount(10, $res->json('lists.defects'));
     }
 
+    public function test_download_prefers_the_hd_layout_when_it_exists(): void
+    {
+        Storage::fake('public');
+        $user = $this->makeUser();
+        $this->makeInspection($user);   // layout_img = layouts/plan.jpg
+        Sanctum::actingAs($user);
+
+        $this->assertStringEndsWith('layouts/plan.jpg', $this->getJson('/api/v1/download')->json('inspections.0.layout_image_url'));
+
+        Storage::disk('public')->put('layouts/plan_hd.jpg', 'hd');
+        $this->assertStringEndsWith('layouts/plan_hd.jpg', $this->getJson('/api/v1/download')->json('inspections.0.layout_image_url'));
+    }
+
+    public function test_download_includes_the_layout_focus_box(): void
+    {
+        $user = $this->makeUser();
+        $inspection = $this->makeInspection($user);
+        $inspection->update(['layout_focus' => ['x' => 30.5, 'y' => 1, 'w' => 38, 'h' => 98]]);
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/v1/download')
+            ->assertJsonPath('inspections.0.layout_focus.x', 30.5)
+            ->assertJsonPath('inspections.0.layout_focus.w', 38);
+    }
+
     // ------------------------------------------------------------- defects
 
     public function test_upload_defect_creates_incomplete_defect(): void

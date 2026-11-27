@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\CompanySetting;
 use App\Models\Inspection;
 use App\Models\User;
+use App\Support\DefectPhotoExport;
+use App\Support\PlanEnhancer;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,7 +24,7 @@ class InspectionController extends Controller
 
     public function create()
     {
-        $staffs = User::all();
+        $staffs = User::orderBy('name')->get();
 
         return view('inspections.create', compact('staffs'));
     }
@@ -38,10 +41,12 @@ class InspectionController extends Controller
             'type' => 'required|string',
             'cropped_image' => 'nullable|string',
             'cropped_layout' => 'nullable|string',
+            'cropped_layout_hd' => 'nullable|string',
         ]);
 
         $imgPath = null;
         $layoutPath = null;
+        $layoutFocus = null;
 
         if ($request->filled('cropped_image')) {
             $base64Image = $request->cropped_image;
@@ -66,6 +71,7 @@ class InspectionController extends Controller
                 $filename = 'layout_'.time().'_'.Str::random(5).'.jpg';
                 Storage::disk('public')->put('inspections/'.$filename, $layoutDecoded);
                 $layoutPath = 'inspections/'.$filename;
+                $layoutFocus = $this->storeHdLayout($request, $layoutPath, $layoutDecoded);
             }
         }
 
@@ -78,6 +84,7 @@ class InspectionController extends Controller
             'type' => $request->type,
             'img' => $imgPath,
             'layout_img' => $layoutPath,
+            'layout_focus' => $layoutFocus,
             'cus_no' => $request->cus_no,
             'cus_email' => $request->cus_email,
             'inspection_date' => $request->inspection_date,
@@ -97,7 +104,7 @@ class InspectionController extends Controller
 
     public function edit(Inspection $inspection)
     {
-        $staffs = User::all();
+        $staffs = User::orderBy('name')->get();
 
         return view('inspections.edit', compact('inspection', 'staffs'));
     }
@@ -117,10 +124,12 @@ class InspectionController extends Controller
             'type' => 'required|string',
             'cropped_image' => 'nullable|string',
             'cropped_layout' => 'nullable|string',
+            'cropped_layout_hd' => 'nullable|string',
         ]);
 
         $imgPath = $inspection->img;
         $layoutPath = $inspection->layout_img;
+        $layoutFocus = $inspection->layout_focus;
 
         if ($request->filled('cropped_image')) {
             $base64Image = $request->cropped_image;
@@ -145,12 +154,11 @@ class InspectionController extends Controller
             }
             $layoutDecoded = base64_decode($base64Layout);
             if ($layoutDecoded !== false) {
-                if ($inspection->layout_img && Storage::disk('public')->exists($inspection->layout_img)) {
-                    Storage::disk('public')->delete($inspection->layout_img);
-                }
+                $this->deleteLayout($inspection->layout_img);
                 $filename = 'layout_'.time().'_'.Str::random(5).'.jpg';
                 Storage::disk('public')->put('inspections/'.$filename, $layoutDecoded);
                 $layoutPath = 'inspections/'.$filename;
+                $layoutFocus = $this->storeHdLayout($request, $layoutPath, $layoutDecoded);
             }
         }
 
@@ -165,12 +173,51 @@ class InspectionController extends Controller
             'type' => $request->type,
             'img' => $imgPath,
             'layout_img' => $layoutPath,
+            'layout_focus' => $layoutFocus,
         ]);
 
         $inspection->staffs()->sync($request->user_id);
 
         return redirect()->route('inspection.index')->with('success', 'Maklumat projek berjaya dikemaskini!');
     }
+
+    /** ZIP of every defect photo, stamped with location, defect and a small plan. */
+    public function downloadPhotos(Request $request, Inspection $inspection, DefectPhotoExport $export)
+    {
+        // The page's loading popup sends a token and watches this cookie to know
+        // when the request is over and how it ended (ready, busy or empty).
+        $token = preg_replace('/[^A-Za-z0-9]/', '', (string) $request->query('token')) ?: 'none';
+        $status = fn (string $s) => cookie(self::PHOTO_STATUS_COOKIE, "{$token}:{$s}", 5, null, null, null, false);
+
+        // One ZIP per inspection at a time: repeated clicks or a second tab must
+        // not make the server build the same ZIP again.
+        $lock = Cache::lock("defect-photos:{$inspection->id}", 600);
+        if (! $lock->get()) {
+            return response()->noContent()->withCookie($status('busy'));
+        }
+
+        try {
+            ini_set('memory_limit', '512M');
+            set_time_limit(300);
+            $zip = $export->build($inspection);
+        } finally {
+            $lock->release();
+        }
+
+        if ($zip['count'] === 0) {
+            @unlink($zip['path']);
+
+            return response()->noContent()->withCookie($status('empty'));
+        }
+
+        $response = response()->download($zip['path'], $export->fileName($inspection), ['Content-Type' => 'application/zip'])
+            ->deleteFileAfterSend(true);
+        $response->headers->setCookie($status('ready'));
+
+        return $response;
+    }
+
+    public const PHOTO_STATUS_COOKIE = 'defect_photos_status';
 
     public function downloadPDF($id, $template_type)
     {
@@ -375,13 +422,49 @@ class InspectionController extends Controller
             Storage::disk('public')->delete($inspection->img);
         }
 
-        if ($inspection->layout_img && Storage::disk('public')->exists($inspection->layout_img)) {
-            Storage::disk('public')->delete($inspection->layout_img);
-        }
+        $this->deleteLayout($inspection->layout_img);
 
         $inspection->staffs()->detach();
         $inspection->delete();
 
         return redirect()->route('inspection.index')->with('success', 'Projek pemeriksaan berjaya dipadam!');
+    }
+
+    /**
+     * Saves the sharpened copy of the layout for the inspector app next to
+     * the normal one (see Inspection::hdLayoutPath) and returns where the
+     * drawing sits in it. Uses the full-detail crop the browser sends, or the
+     * normal 600x800 copy when there is none. The PDF keeps the small copy.
+     */
+    private function storeHdLayout(Request $request, string $layoutPath, string $normalBytes): ?array
+    {
+        $source = $normalBytes;
+        if ($request->filled('cropped_layout_hd')) {
+            $data = $request->cropped_layout_hd;
+            if (str_contains($data, 'data:image')) {
+                $data = substr($data, strpos($data, ',') + 1);
+            }
+            $decoded = base64_decode($data, true);
+            if ($decoded !== false && @getimagesizefromstring($decoded) !== false) {
+                $source = $decoded;
+            }
+        }
+
+        $result = app(PlanEnhancer::class)->enhance($source);
+        if (! $result) {
+            return null;
+        }
+        Storage::disk('public')->put(Inspection::hdLayoutPath($layoutPath), $result['jpeg']);
+
+        return $result['focus'];
+    }
+
+    private function deleteLayout(?string $layoutPath): void
+    {
+        foreach ([$layoutPath, Inspection::hdLayoutPath($layoutPath)] as $path) {
+            if ($path && Storage::disk('public')->exists($path)) {
+                Storage::disk('public')->delete($path);
+            }
+        }
     }
 }

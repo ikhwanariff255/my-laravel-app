@@ -18,7 +18,12 @@ class Inspection extends Model
         'state',
         'type',
         'img',
-        'layout_img'
+        'layout_img',
+        'layout_focus',
+    ];
+
+    protected $casts = [
+        'layout_focus' => 'array',
     ];
 
     public function user()
@@ -63,7 +68,31 @@ class Inspection extends Model
     public function getLayoutUrlAttribute()
     {
         if (!$this->layout_img) return null;
-        
+
         return Storage::disk('public')->url($this->layout_img);
+    }
+
+    /**
+     * Path of the high-resolution copy of a layout, stored next to it
+     * ("layout_x.jpg" -> "layout_x_hd.jpg"). The normal copy stays small
+     * because the PDF embeds it once per defect; the inspector app needs the
+     * HD copy to stay sharp when zoomed in for plotting.
+     */
+    public static function hdLayoutPath(?string $path): ?string
+    {
+        if (!$path) return null;
+
+        return preg_replace('/(\.[a-z0-9]+)$/i', '_hd$1', $path);
+    }
+
+    /** HD layout URL for the app, falling back to the normal layout. */
+    public function layoutUrlForApp(): ?string
+    {
+        $hd = static::hdLayoutPath($this->layout_img);
+        if ($hd && Storage::disk('public')->exists($hd)) {
+            return Storage::disk('public')->url($hd);
+        }
+
+        return $this->layout_url;
     }
 }

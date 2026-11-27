@@ -108,6 +108,14 @@
                 class="px-5 py-2.5 bg-blue-50 text-blue-600 hover:bg-blue-100 font-bold rounded-xl text-sm transition-colors shadow-sm border border-blue-200 flex items-center justify-center">
                 <i class="fa-solid fa-file-pdf mr-2 text-lg"></i> Generate PDF (4 defects per page)
             </a>
+            @if (Gate::allows('manage-system') && $inspection->defects->contains(fn ($d) => ! empty($d->img)))
+                <a href="{{ route('inspection.photos', $inspection) }}" id="photoZipBtn"
+                    data-photos="{{ $inspection->defects->sum(fn ($d) => count((array) $d->img)) }}"
+                    class="px-5 py-2.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-xl text-sm transition-colors shadow-sm border border-emerald-200 flex items-center justify-center">
+                    <i class="fa-solid fa-file-zipper mr-2 text-lg"></i> <span>Download Defect Photos (ZIP)</span>
+                </a>
+                @include('inspections.partials.photo-zip-popup')
+            @endif
         </div>
     </div>
 

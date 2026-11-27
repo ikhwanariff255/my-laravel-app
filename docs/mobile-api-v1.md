@@ -57,6 +57,7 @@ Returns only inspections the user is assigned to (Inspection "staff" field in th
       "type": "...",
       "cover_image_url": "https://.../storage/...",
       "layout_image_url": "https://.../storage/...",
+      "layout_focus": { "x": 28.7, "y": 1.5, "w": 37.3, "h": 98.5 },
       "updated_at": "...",
       "defects": [ { "...": "see Defect object" } ]
     }
@@ -64,7 +65,8 @@ Returns only inspections the user is assigned to (Inspection "staff" field in th
 }
 ```
 - `lists.defects` is in the order set by the office in Master Lists. Show the first 10 as large buttons; the rest under "More defects".
-- The app must download `layout_image_url` for every inspection and keep it on the phone, so pins can be placed offline.
+- The app must download `layout_image_url` for every inspection and keep it on the phone, so pins can be placed offline. It points to the sharpened copy for the app (`*_hd.jpg`, 1500x2000) when one exists, otherwise the normal 600x800 layout that the PDF uses. Both have the same framing, so pin percentages are the same on either.
+- `layout_focus` is where the drawing sits in that picture, in percent. Open the plan zoomed to this box. `null` means the drawing already fills the picture.
 
 ### Defect object
 ```json

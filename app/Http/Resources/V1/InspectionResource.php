@@ -19,7 +19,10 @@ class InspectionResource extends JsonResource
             'type' => $this->type,
             'cover_image_url' => $this->image_url,
             // The app must download this before going to site to plot defects offline
-            'layout_image_url' => $this->layout_url,
+            'layout_image_url' => $this->layoutUrlForApp(),
+            // Where the drawing sits in that picture ({x, y, w, h} in percent) so the
+            // app can open zoomed to it; null means the drawing fills the picture.
+            'layout_focus' => $this->layout_focus,
             'updated_at' => $this->updated_at?->toIso8601String(),
             'defects' => DefectResource::collection($this->whenLoaded('defects')),
         ];

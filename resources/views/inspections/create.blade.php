@@ -56,17 +56,8 @@
 
                 <!-- Assigned Staff (Multiple Selection) -->
                 <div class="col-span-1 md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-2">Assigned Staff In Charge (Select one or more)</label>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 border border-gray-300 rounded-lg bg-gray-50 max-h-48 overflow-y-auto">
-                        @foreach($staffs as $staff)
-                            <label class="flex items-center space-x-3 cursor-pointer">
-                                <input type="checkbox" name="user_id[]" value="{{ $staff->id }}" 
-                                    {{ (is_array(old('user_id')) && in_array($staff->id, old('user_id'))) ? 'checked' : '' }}
-                                    class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
-                                <span class="text-sm text-gray-700 font-medium">{{ $staff->name }}</span>
-                            </label>
-                        @endforeach
-                    </div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Assigned Staff In Charge (Search and tick one or more)</label>
+                    @include('inspections.partials.staff-picker', ['selected' => old('user_id', [])])
                     @error('user_id')
                         <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                     @enderror
@@ -149,6 +140,7 @@
                     <input type="file" id="layoutInput" accept="image/*" class="w-full px-3 py-2 border border-gray-300 rounded-lg file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-purple-50 file:text-purple-700 hover:file:bg-purple-100">
                     
                     <input type="hidden" name="cropped_layout" id="croppedLayoutOutput">
+                    <input type="hidden" name="cropped_layout_hd" id="croppedLayoutHdOutput">
 
                     <div id="layoutCropperContainer" class="mt-4 hidden bg-gray-50 p-4 rounded-xl border border-dashed border-gray-300">
                         <div class="max-w-xs mb-4 overflow-hidden">
@@ -159,6 +151,7 @@
                                 <i class="fa-solid fa-crop mr-1"></i> Confirm Crop Layout
                             </button>
                             <span id="layoutCropStatus" class="ml-3 text-sm text-purple-600 font-medium hidden">✓ Layout successfully cropped!</span>
+                            <p id="layoutLowResWarning" class="mt-2 text-sm text-amber-700 hidden"><i class="fas fa-exclamation-triangle mr-1"></i>This plan image is very small. It will be sharpened automatically, but small text may still be hard to read on the inspector app.</p>
                         </div>
                     </div>
                 </div>
@@ -303,6 +296,10 @@
                 if (layoutCropper) {
                     const canvas = layoutCropper.getCroppedCanvas({ width: 600, height: 800 });
                     croppedLayoutOutput.value = canvas.toDataURL('image/jpeg', 0.85);
+                    // Full-detail crop; the server sharpens it for the inspector app. The PDF keeps the 600x800 one.
+                    const hdCanvas = layoutCropper.getCroppedCanvas({ maxWidth: 1500, maxHeight: 2000, fillColor: '#ffffff', imageSmoothingQuality: 'high' });
+                    document.getElementById('croppedLayoutHdOutput').value = hdCanvas.toDataURL('image/jpeg', 0.85);
+                    document.getElementById('layoutLowResWarning').classList.toggle('hidden', hdCanvas.width >= 300);
                     layoutCropStatus.classList.remove('hidden');
                     cropLayoutButton.textContent = "Re-Crop";
                 }

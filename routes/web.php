@@ -66,6 +66,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/defects/{defect}', [\App\Http\Controllers\DefectController::class, 'destroy'])->name('defects.destroy');
     
     Route::get('/inspection/{id}/download-pdf/{template_type}', [\App\Http\Controllers\InspectionController::class, 'downloadPDF'])->name('inspection.pdf');
+    Route::get('/inspections/{inspection}/defect-photos', [\App\Http\Controllers\InspectionController::class, 'downloadPhotos'])
+        ->middleware('can:manage-system')->name('inspection.photos');
 
     // ==========================================
     // Modul Invoice & Cash Flow
