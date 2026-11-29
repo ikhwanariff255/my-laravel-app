@@ -93,6 +93,17 @@ class DefectPhotoExportTest extends TestCase
         // Landscape and portrait photos both come out as the same large square.
         $this->assertSame([1600, 1600], array_slice(getimagesizefromstring($zip->getFromIndex(0)), 0, 2));
         $this->assertSame([1600, 1600], array_slice(getimagesizefromstring($zip->getFromIndex(1)), 0, 2));
+
+        // Each photo is dated one second after the one before, so iPhone Photos keeps the order.
+        $taken = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $exif = exif_read_data('data://image/jpeg;base64,'.base64_encode($zip->getFromIndex($i)));
+            $taken[] = strtotime(str_replace(':', '-', substr($exif['DateTimeOriginal'], 0, 10)).substr($exif['DateTimeOriginal'], 10));
+            $this->assertSame($exif['DateTimeOriginal'], $exif['DateTimeDigitized']);
+            // ZIP file times only go in 2-second steps.
+            $this->assertLessThanOrEqual(1, abs($taken[$i] - $zip->statIndex($i)['mtime']));
+        }
+        $this->assertSame([$taken[0], $taken[0] + 1, $taken[0] + 2], $taken);
         $zip->close();
     }
 

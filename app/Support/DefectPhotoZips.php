@@ -131,6 +131,7 @@ class DefectPhotoZips
 
     private static function key(int $inspectionId): string
     {
-        return "defect-photo-zip:{$inspectionId}";
+        // "v2": ZIPs made before photos carried a date are not offered again.
+        return "defect-photo-zip:v2:{$inspectionId}";
     }
 }
