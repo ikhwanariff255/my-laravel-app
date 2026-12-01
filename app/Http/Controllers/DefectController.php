@@ -62,7 +62,19 @@ class DefectController extends Controller
     public function edit(Defect $defect)
     {
         $inspection = $defect->inspection;
-        return view('defects.edit', array_merge(compact('defect', 'inspection'), $this->pickLists()));
+
+        // Same order as the defect listing on the inspection page (by id).
+        $ids = $inspection->defects()->orderBy('id')->pluck('id')->all();
+        $pos = array_search($defect->id, $ids, true);
+        $prevId = $pos > 0 ? $ids[$pos - 1] : null;
+        $nextId = $pos !== false && $pos < count($ids) - 1 ? $ids[$pos + 1] : null;
+        $position = $pos === false ? null : $pos + 1;
+        $total = count($ids);
+
+        return view('defects.edit', array_merge(
+            compact('defect', 'inspection', 'prevId', 'nextId', 'position', 'total'),
+            $this->pickLists()
+        ));
     }
 
     // Proses Update Data

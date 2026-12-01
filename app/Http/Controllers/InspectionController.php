@@ -98,7 +98,7 @@ class InspectionController extends Controller
 
     public function show(Inspection $inspection)
     {
-        $defects = $inspection->defects()->paginate(5);
+        $defects = $inspection->defects()->orderBy('id')->paginate(5);
 
         return view('inspections.show', compact('inspection', 'defects'));
     }

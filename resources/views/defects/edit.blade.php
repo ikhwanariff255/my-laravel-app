@@ -41,7 +41,32 @@
             <h1 class="text-3xl font-bold text-gray-800">Edit Defect</h1>
             <p class="text-gray-500 mt-1">Project: <span class="px-3 py-1 bg-blue-100 text-blue-800 font-semibold rounded-lg">{{ $inspection->title }}</span></p>
         </div>
-        <a href="{{ route('inspection.show', $inspection->id) }}" class="px-4 py-2 bg-gray-200 text-gray-700 font-bold rounded-lg hover:bg-gray-300">Kembali</a>
+        <div class="flex shrink-0 items-center gap-2 justify-end">
+            @php
+                $navBase = 'px-3 py-2 font-bold rounded-lg text-sm inline-flex items-center gap-2';
+                $navOn = 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-100';
+                $navOff = 'bg-gray-100 border border-gray-100 text-gray-300 cursor-not-allowed';
+            @endphp
+            @if ($prevId)
+                <a href="{{ route('defects.edit', $prevId) }}" class="defect-nav {{ $navBase }} {{ $navOn }}" title="Previous defect">
+                    <i class="fas fa-chevron-left"></i> Previous
+                </a>
+            @else
+                <span class="{{ $navBase }} {{ $navOff }}"><i class="fas fa-chevron-left"></i> Previous</span>
+            @endif
+
+            @if ($position)
+                <span class="px-2 text-sm text-gray-500 font-semibold whitespace-nowrap">{{ $position }} / {{ $total }}</span>
+            @endif
+
+            @if ($nextId)
+                <a href="{{ route('defects.edit', $nextId) }}" class="defect-nav {{ $navBase }} {{ $navOn }}" title="Next defect">
+                    Next <i class="fas fa-chevron-right"></i>
+                </a>
+            @else
+                <span class="{{ $navBase }} {{ $navOff }}">Next <i class="fas fa-chevron-right"></i></span>
+            @endif
+        </div>
     </div>
 
     <form id="editDefectForm">
@@ -294,6 +319,16 @@
         }
     }
 
+    // --- 3b. AMARAN PERUBAHAN BELUM DISIMPAN BILA TEKAN PREVIOUS / NEXT / KEMBALI ---
+    let formDirty = false;
+    $('#editDefectForm').on('input change', 'input, textarea', function() { formDirty = true; });
+    document.getElementById('layout-img').addEventListener('click', function() { formDirty = true; });
+    $('.defect-nav').on('click', function(e) {
+        if (formDirty && !confirm('Perubahan belum disimpan. Teruskan tanpa simpan?')) {
+            e.preventDefault();
+        }
+    });
+
     // --- 4. SUBMIT BORANG KEMASKINI ---
     $('#editDefectForm').on('submit', function(e) {
         e.preventDefault();
@@ -331,8 +366,10 @@
             processData: false, contentType: false,
             success: function(resp) {
                 if (resp.success) {
+                    formDirty = false;
                     alert('Defect berjaya dikemaskini!');
-                    window.location.href = "{{ route('inspection.show', $inspection->id) }}";
+                    // Stay on this defect so Previous / Next can be used straight away.
+                    window.location.reload();
                 } else {
                     alert('Gagal mengemas kini.');
                     btn.prop('disabled', false).html('<i class="fas fa-save mr-2"></i> UPDATE DEFECT');
